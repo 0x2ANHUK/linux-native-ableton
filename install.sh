@@ -88,9 +88,11 @@ XCB_LIBS=(libxcb-icccm.so.4 libxcb-image.so.0 libxcb-util.so.1 libxcb-keysyms.so
 #   SUITE_PARTS       the Suite installer's files that are needed
 #   PUSH_GLOB, SUITE_GLOB (with *_SKIP: names of the other version's files)
 set_version() {
+    LIVE12416_SHA256=""
     case $LIVE_MAJOR in
     12)
         LIVE_FULL=12.4.7 PUSH_VERSION=2.4.7
+        LIVE12416_SHA256=ea903aee6dcd87bee3cd63bbbf39157f0c88230a8c81799d9d35fef55c252c93 # Live after update-12.4.16.sh
         LIVE_SHA256=8f9052719b35d6add174c2fe9a61897c7115717bc4d3d6623697881976251dc0
         NEEDED_GB=25 PROGRAM_DONE_GB=13 AFTER_GB=7
         PUSH3_BYTES=3655802632  # /opt/push3
@@ -345,7 +347,8 @@ answer() {
 own_entry() {
     case $1 in
         push3_opt | compat_lib | shim | tools | live-home | Options-desktop.txt | start-live.sh | install.log | uninstall.sh | uninstall.sh.part | \
-            .install.lock | .install-program | .install-content | .install-work.* | .ableton-live-linux | .update-backup | .update-backup.part) return 0 ;;
+            .install.lock | .install-program | .install-content | .install-work.* | .ableton-live-linux | .update-backup | .update-backup.part | \
+            .push3-update | .update-12.4.16-backup | .update-12.4.16-backup.part) return 0 ;;
     esac
     return 1
 }
@@ -393,6 +396,17 @@ write_marker() {
     rm -f "$PREFIX/.ableton-live-linux"
     printf 'Ableton Live %s for Linux install folder; uninstall.sh removes it\nversion %s\n' "$LIVE_MAJOR" "$PROJECT_VERSION" \
         > "$PREFIX/.ableton-live-linux"
+}
+# The Push 3 update keys (/etc/swupdate in the image): the AES key and IV of the
+# update's payloads, and the public key of its signature. save_update_keys DIR puts
+# the ones DIR holds into the install folder, readable by the user only.
+SWU_KEYS="push3-dev_symmetrickey push3-dev_publickey.pem"
+save_update_keys() {
+    local f
+    for f in $SWU_KEYS; do [ -s "$1/$f" ] || return 0; done
+    rm -rf "$PREFIX/.push3-update"
+    mkdir -m 700 "$PREFIX/.push3-update"
+    for f in $SWU_KEYS; do install -m 600 "$1/$f" "$PREFIX/.push3-update/$f"; done
 }
 # installed_version DIR: the version an installation recorded; empty before versions were recorded.
 installed_version() { { sed -n 's/^version //p' "$1/.ableton-live-linux" 2>/dev/null || true; } | head -n1; }
@@ -636,6 +650,10 @@ $(printf '         %s\n' "${list[@]}")"
     LIVE_MAJOR=$s
     set_version
     check_mods
+    # update-12.4.16.sh replaces Live 12.4.7 with 12.4.16 and the shim with one made for it;
+    # this update's shim knows only 12.4.7.
+    [ "$(sha256sum "$APP/Live" | cut -d' ' -f1)" != "$LIVE12416_SHA256" ] ||
+        die "$PREFIX runs Live 12.4.16 (update-12.4.16.sh): run ./update-12.4.16.sh to update its files"
     ! live_running || die "Live is running from $PREFIX; quit it first"
     [ -w "$PREFIX" ] || die "$PREFIX is not writable"
     exec 9>"$PREFIX/.install.lock"
@@ -1562,6 +1580,10 @@ if ! done_before .install-program; then
     "$DEBUGFS" -R "rdump /opt/push3 opt" rootfs.img >/dev/null 2>>"$LOG" &
     watch_size $! opt "$PUSH3_BYTES" || die "could not copy /opt/push3"
     for f in "${COMPAT[@]}" "${FALLBACK[@]}"; do echo "dump /usr/lib/$f lib/$f"; done > libs.cmd
+    # The key Push 3 decrypts its updates (.swu) with, and the key their signature is
+    # checked with: kept in .push3-update/ so later updates of Live need no recovery image.
+    mkdir -p swkey
+    for f in $SWU_KEYS; do echo "dump /etc/swupdate/$f swkey/$f"; done >> libs.cmd
     "$DEBUGFS" -f libs.cmd rootfs.img >/dev/null 2>>"$LOG"
     rm -f rootfs.img
     [ -x opt/push3/Live ] || die "the image has no /opt/push3/Live"
@@ -1578,6 +1600,7 @@ if ! done_before .install-program; then
     done
     for name in "${XCB_LIBS[@]}"; do copy_lib "$name" "$APP/lib"; done
     copy_lib "$(soname "$NSL")" "$PREFIX/compat_lib"
+    save_update_keys swkey
     touch "$PREFIX/.install-program"
     if [ "$(sha256sum "$APP/Live" | cut -d' ' -f1)" = "$LIVE_SHA256" ]; then
         ok "Live $LIVE_FULL"
