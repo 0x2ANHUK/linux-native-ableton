@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copies the platform-neutral content the Push image lacks from a Windows
-# Live 12.4.7 (or 11.3.43) Suite install (FINDINGS.md, "Feature parity with the Windows build"):
+# Live 12.4.16 or 12.4.7 (or 11.3.43) Suite install (FINDINGS.md, "Feature parity with the Windows build"):
 #   Resources/Core Library          -> <Music>/Ableton/Live 12 Core Library (Live 11 Core Library)
 #   Resources/Builtin Lessons       -> AppLive/Resources/Builtin Lessons
 #   Live 12: Resources/Builtin/Models/*.dat -> modules/musicai/models (high-quality stem models)
@@ -23,7 +23,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WIN="${1:?usage: $0 <Windows Live app dir, e.g. ableton_live_suite_12.4.7_64/app>}"
+WIN="${1:?usage: $0 <Windows Live app dir, e.g. ableton_live_suite_12.4.16_64/app>}"
 V=${LIVE_MAJOR:-}
 if [ -z "$V" ]; then
     if [ -e "$ROOT/push3_opt/push3/AbletonLive11" ]; then V=11; else V=12; fi

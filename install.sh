@@ -13,7 +13,8 @@
 # usage: install.sh [--version 12|11] [--edition N] [--prefix DIR] [--portable] [--cpu auto|avx512|avx2]
 #   Put the Push 3 recovery image and the Windows Live Suite installer in this
 #   script's folder: Live 12: Push3-RecoveryImage-2.4.7.zip and
-#   ableton_live_suite_12.4.7_64.zip; Live 11: Push3-RecoveryImage-1.2.23.zip and
+#   ableton_live_suite_12.4.16_64.zip (or 12.4.7's: the files taken from it are the
+#   same); Live 11: Push3-RecoveryImage-1.2.23.zip and
 #   ableton_live_suite_11.3.43_64.zip (both pairs may be there).
 #   No options are needed: on a terminal it asks for the version, the edition, a
 #   normal or portable installation and the install folder, each with a default.
@@ -96,7 +97,7 @@ set_version() {
         LIVE_SHA256=8f9052719b35d6add174c2fe9a61897c7115717bc4d3d6623697881976251dc0
         NEEDED_GB=25 PROGRAM_DONE_GB=13 AFTER_GB=7
         PUSH3_BYTES=3655802632  # /opt/push3
-        SUITE_BYTES=3375249763  # SUITE_PARTS
+        SUITE_BYTES=3375249763  # SUITE_PARTS (the same files in 12.4.7's and 12.4.16's installer)
         # FFmpeg 5, ICU 70, Theora
         COMPAT=(libavcodec.so.59.18.100 libavformat.so.59.16.100 libavutil.so.57.17.100 libswresample.so.4.3.100
                 libswscale.so.6.4.100 libicudata.so.70.1 libicui18n.so.70.1 libicuuc.so.70.1
@@ -300,7 +301,7 @@ while [ $# -gt 0 ]; do
         --edition) EDITION=${2:?--edition needs 1 (Suite), 2 (Standard), 3 (Intro) or 4 (Lite)}; shift 2 ;;
         --portable) PORTABLE=1; shift ;;
         --cpu) CPU_CHOICE=${2:?--cpu needs auto, avx512 or avx2}; shift 2 ;;
-        -h | --help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h | --help) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1 (usage: install.sh [--version 12|11] [--edition N] [--prefix DIR] [--portable] [--cpu auto|avx512|avx2] | install.sh --update [DIR])" ;;
     esac
 done
@@ -1238,7 +1239,7 @@ if [ -z "$LIVE_MAJOR" ]; then
         ASKED=1
         printf '\n%sWhich Ableton Live do you want to install?%s\n' "$BOLD" "$RESET"
         for v in 12 11; do
-            if [ $v = 12 ]; then name="Live 12.4.7 " files=$files12 need="Push3-RecoveryImage-2.4.7.zip and ableton_live_suite_12.4.7_64.zip"
+            if [ $v = 12 ]; then name="Live 12.4.7 " files=$files12 need="Push3-RecoveryImage-2.4.7.zip and ableton_live_suite_12.4.16_64.zip"
             else name="Live 11.3.43" files=$files11 need="Push3-RecoveryImage-1.2.23.zip and ableton_live_suite_11.3.43_64.zip"; fi
             printf '  %s%s%s  %s%s\n' "$BOLD" "$v" "$RESET" "$name" "$([ $v != "$default" ] || echo "  (default)")"
             if [ -n "$files" ]; then printf '        %sfiles found:%s %s\n' "$GREEN" "$RESET" "$files"
