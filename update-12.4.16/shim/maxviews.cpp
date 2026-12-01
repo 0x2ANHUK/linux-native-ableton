@@ -64,6 +64,7 @@
 
 void menufixTrace(const char *fmt, int a = 0, int b = 0, int c = 0);
 void *hookFunction(uintptr_t fn, const unsigned char *prologue, size_t len, void *replacement); // hook.cpp
+void maxEditInstall(); // maxedit.cpp
 
 namespace {
 
@@ -183,6 +184,7 @@ void pass(void *registry, void *view, void *region)
     originalPass(registry, view, region);
     if (!registry || placed.isEmpty())
         return; // no Max device has been placed yet
+    maxEditInstall(); // the Max runtime is loaded by now
     const double now = currentRatio();
     const bool changed = passRatio != 0 && now != passRatio;
     passRatio = now;

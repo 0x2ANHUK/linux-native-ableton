@@ -38,7 +38,7 @@ PUSH3_BYTES=3685196959 # /opt/push3 in 2.4.16
 COMPAT=(libavcodec.so.59.18.100 libavformat.so.59.16.100 libavutil.so.57.17.100 libswresample.so.4.3.100
         libswscale.so.6.4.100 libicudata.so.70.1 libicui18n.so.70.1 libicuuc.so.70.1
         libtheoradec.so.1.1.4 libtheoraenc.so.1.1.2)
-SHIM_FILES=(libmenufix.so libpackmeta.so libpathfix.so)
+SHIM_FILES=(libmenufix.so libpackmeta.so libpathfix.so libmaxstatfix.so max-editor)
 BACKUP_NAME=.update-12.4.16-backup
 WORK_NAME=.update-12.4.16-work
 
