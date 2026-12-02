@@ -72,6 +72,7 @@
 #include <QGuiApplication>
 #include <QHash>
 #include <QMimeData>
+#include <QTimer>
 #include <QImage>
 #include <QPainter>
 #include <QPixmap>
@@ -127,12 +128,13 @@ const DragAddresses &drag12()
 constexpr uintptr_t kViewDragFiles = 0x58;
 constexpr uintptr_t kViewDragTarget = 0x140;
 // Live 11.3.43: the blank cursor is made at 0x1b8e96b (in 0x1b8e490, Live 12's
-// 0x1fe49f0). Its internal drags (browser item onto a track, clips, devices)
-// are Live's own, not Qt drags: Live sets NoDragCursor on its window itself and
-// it is seen, so its view's dragMoveEvent (0x1b9c2e0, files from other
-// programs only) needs no wrapper. Its one QDrag (0x1b9bd20, from 0x1b9d480)
-// drags files out of Live (QMimeData::setUrls) to other programs, so it keeps
-// Qt's own cursors and the XdndSelection the other program needs.
+// 0x1fe49f0). Its other drags (devices, clips, tracks) are Live's own, not Qt
+// drags: Live sets NoDragCursor on its window itself and it is seen, so its
+// view's dragMoveEvent (0x1b9c2e0, files from other programs and from its own
+// file drags) needs no wrapper. Its one QDrag (0x1b9bd20, from 0x1b9d480)
+// carries files (QMimeData::setUrls); a drag of files from the browser runs as
+// that QDrag from its first move. It keeps Qt's own cursors; Qt's claim of
+// XdndSelection is skipped as for Live 12 (QDrag::exec wrapper below).
 constexpr uintptr_t kBlankCursorReturn11 = 0x1b8e970;
 
 using DragMoveFn = void (*)(QWidget *, QDragMoveEvent *);
@@ -214,14 +216,24 @@ bool patchGot(const char *library, const char *name, void *replacement)
 void skipDragSelection()
 {
     static bool done = false;
-    if (done || !liveDisplay)
+    if (done)
+        return;
+    // Live 11 may not have loaded a cursor yet (liveDisplay): the atom then comes
+    // from a connection of its own.
+    Display *dpy = liveDisplay ? liveDisplay : XOpenDisplay(nullptr);
+    if (!dpy)
         return;
     done = true;
     const char *keep = getenv("LIVE_DRAG_SELECTION");
-    if (keep && *keep == '1')
+    if (keep && *keep == '1') {
+        if (dpy != liveDisplay)
+            XCloseDisplay(dpy);
         return;
+    }
     realSetOwner = reinterpret_cast<SetOwnerFn>(dlsym(RTLD_DEFAULT, "xcb_set_selection_owner"));
-    xdndSelection = XInternAtom(liveDisplay, "XdndSelection", False);
+    xdndSelection = XInternAtom(dpy, "XdndSelection", False);
+    if (dpy != liveDisplay)
+        XCloseDisplay(dpy);
     if (!realSetOwner || !xdndSelection
         || !patchGot("libQt5XcbQpa.so", "xcb_set_selection_owner", reinterpret_cast<void *>(&setSelectionOwner)))
         menufixTrace("dragcursor: XdndSelection not skipped\n");
@@ -489,12 +501,29 @@ extern "C" int XDefineCursor(Display *dpy, Window window, Cursor cursor)
     return real(dpy, window, cursor);
 }
 
+void maxDropBegin(bool (*patchGot)(const char *, const char *, void *), const QMimeData *data); // maxdrop.cpp
+bool maxDropEnd();
+void maxDropInstall(bool (*patchGot)(const char *, const char *, void *), bool liveDrags);
+
 // Live calls QDrag::exec through its PLT with symbol version Qt_5 (see
 // qt5.map). QFlags<Qt::DropAction> is passed as an int.
 extern "C" int _ZN5QDrag4execE6QFlagsIN2Qt10DropActionEE(QDrag *drag, int actions)
 {
     using ExecFn = int (*)(QDrag *, int);
     static auto real = reinterpret_cast<ExecFn>(nextSymbol("_ZN5QDrag4execE6QFlagsIN2Qt10DropActionEE", "Qt_5"));
+    if (liveBuild() == LiveBuild::Live11_3_43) {
+        // Live 11 drags files from its browser as Qt drags from their start. Qt's claim
+        // of XdndSelection made KWin show its "not-allowed" cursor for the whole drag
+        // (see the header), so it is skipped as for Live 12 (maxdrop.cpp: Live owns the
+        // selection while idle, Max reads the files through it). Drops of these drags
+        // on Wayland programs got no files before either (an empty list).
+        skipDragSelection();
+        maxDropBegin(patchGot, drag->mimeData());
+        inLiveDrag = true;
+        const int result = real(drag, actions);
+        inLiveDrag = false;
+        return maxDropEnd() ? 0 : result;
+    }
     if (!live12())
         return real(drag, actions);
     static QPixmap move;
@@ -506,17 +535,21 @@ extern "C" int _ZN5QDrag4execE6QFlagsIN2Qt10DropActionEE(QDrag *drag, int action
     if (!move.isNull() && drag->dragCursor(Qt::MoveAction).isNull())
         drag->setDragCursor(move, Qt::MoveAction);
     skipDragSelection();
+    maxDropBegin(patchGot, drag->mimeData());
     inLiveDrag = true;
     const int result = real(drag, actions);
     inLiveDrag = false;
-    return result;
+    // A drop on a Max device (maxdrop.cpp): Live clears its drag only for "ignored".
+    return maxDropEnd() ? 0 : result;
 }
 
 void installDragCursor()
 {
     if (liveBuild() == LiveBuild::Live11_3_43) {
         menufixTrace("dragcursor: Live 11 (cursor sizes, wait cursor, hidden cursor)\n");
-        return; // no Qt drag inside Live 11, see kBlankCursorReturn11
+        // maxdrop.cpp: drops onto Max devices (Live owns XdndSelection before its first drag)
+        QTimer::singleShot(2000, [] { maxDropInstall(patchGot, true); });
+        return; // Live 11's Qt drags: QDrag::exec wrapper above; see kBlankCursorReturn11
     }
     if (!live12())
         return; // not ported to this Live build
@@ -540,4 +573,6 @@ void installDragCursor()
     *slot = reinterpret_cast<uintptr_t>(&dragMoveHook);
     mprotect(start, page, PROT_READ);
     menufixTrace("dragcursor: hooked\n");
+    // maxdrop.cpp: Live owns XdndSelection before its first drag (see there).
+    QTimer::singleShot(2000, [] { maxDropInstall(patchGot, true); });
 }
