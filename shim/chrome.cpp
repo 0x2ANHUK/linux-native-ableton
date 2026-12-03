@@ -3,11 +3,15 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QHash>
 #include <QImage>
+#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QSaveFile>
+#include <QStyleFactory>
+#include <QStyleOptionMenuItem>
 #include <QWidget>
 #include <QWindow>
 #include <cmath>
@@ -24,6 +28,17 @@ double luminance(const QColor &c)
     };
     return 0.2126 * channel(c.red()) + 0.7152 * channel(c.green()) + 0.0722 * channel(c.blue());
 }
+
+// Sizes in Live's units (scaled by MenuLook::unit), as Live's own menus have them.
+constexpr double kFrame = 1;        // frame line
+constexpr double kVMargin = 1;      // above the first row and below the last
+constexpr double kTickColumn = 16;  // inner edge to the label; the tick sits in it
+constexpr double kTick = 8;         // tick size
+constexpr double kShortcutGap = 20; // label to shortcut
+constexpr double kArrowColumn = 8;  // submenu arrow column
+constexpr double kRowRight = 5;     // shortcut or arrow column to the frame
+constexpr double kRowHeight = 16;   // smallest row height
+constexpr double kSeparator = 10;   // separator row height
 
 } // namespace
 
@@ -52,6 +67,173 @@ QColor withContrast(const QColor &c, const QColor &back, const QColor &towards, 
             return m;
     }
     return towards;
+}
+
+MenuLook menuLook(const QColor &surface, const QColor &text, const QColor &disabled, int bandHeight)
+{
+    MenuLook look;
+    look.unit = qMax(1, bandHeight) / 24.0;
+    look.fontPixels = qRound(bandHeight * 12.0 / 24);
+    look.surface = surface;
+    look.text = withContrast(text, surface, extreme(surface), 7.0);
+    look.disabled = withContrast(disabled, surface, look.text, 3.5);
+    look.shortcut = withContrast(mix(look.text, surface, 0.4), surface, look.text, 4.5);
+    look.hover = mix(surface, look.text, 0.13);
+    return look;
+}
+
+MenuStyle::MenuStyle() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
+
+int MenuStyle::px(double units) const
+{
+    return qRound(units * look.unit);
+}
+
+int MenuStyle::pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const
+{
+    switch (metric) {
+    case PM_MenuPanelWidth:
+        return qMax(1, px(kFrame));
+    case PM_MenuHMargin:
+        return 0;
+    case PM_MenuVMargin:
+        return px(kVMargin);
+    case PM_SubMenuOverlap:
+        return 0; // a submenu's frame starts where its parent's ends
+    default:
+        return QProxyStyle::pixelMetric(metric, option, widget);
+    }
+}
+
+void MenuStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter,
+                              const QWidget *widget) const
+{
+    if (element == PE_FrameMenu)
+        return; // the panel draws the frame
+    if (element != PE_PanelMenu)
+        return QProxyStyle::drawPrimitive(element, option, painter, widget);
+    const QRect r = option->rect;
+    const int f = qMax(1, px(kFrame));
+    painter->fillRect(r, look.text);
+    painter->fillRect(r.adjusted(f, f, -f, -f), look.surface);
+}
+
+void MenuStyle::drawControl(ControlElement element, const QStyleOption *option, QPainter *painter,
+                            const QWidget *widget) const
+{
+    if (element == CE_MenuEmptyArea)
+        return; // the panel drew it
+    const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
+    if (element != CE_MenuItem || !item)
+        return QProxyStyle::drawControl(element, option, painter, widget);
+    const QRect r = item->rect;
+    painter->save();
+    if (item->menuItemType == QStyleOptionMenuItem::Separator) {
+        const int line = qMax(1, px(kFrame));
+        painter->fillRect(QRect(r.left(), r.top() + (r.height() - line) / 2, r.width(), line), look.text);
+        painter->restore();
+        return;
+    }
+    const bool enabled = item->state & State_Enabled;
+    if (enabled && (item->state & State_Selected))
+        painter->fillRect(r, look.hover);
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QColor text = enabled ? look.text : look.disabled;
+    const QColor dim = enabled ? look.shortcut : look.disabled;
+    const int tickLeft = r.left(), tickWidth = px(kTickColumn);
+    if (item->checkType != QStyleOptionMenuItem::NotCheckable && item->checked) {
+        const double size = px(kTick);
+        const QRectF box(tickLeft + (tickWidth - size) / 2, r.top() + (r.height() - size) / 2, size, size);
+        QPainterPath tick;
+        tick.moveTo(box.left(), box.top() + box.height() * 0.55);
+        tick.lineTo(box.left() + box.width() * 0.38, box.bottom() - box.height() * 0.12);
+        tick.lineTo(box.right(), box.top() + box.height() * 0.15);
+        painter->setPen(QPen(text, qMax(1.2, 1.3 * look.unit), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPath(tick);
+    }
+    QString label = item->text;
+    QString shortcut;
+    const int tab = label.indexOf('\t');
+    if (tab >= 0) {
+        shortcut = label.mid(tab + 1);
+        label.truncate(tab);
+    }
+    const bool submenu = item->menuItemType == QStyleOptionMenuItem::SubMenu;
+    const int textLeft = tickLeft + tickWidth;
+    const int textRight = r.right() + 1 - px(kRowRight) - (submenu ? px(kArrowColumn) : 0);
+    const QRect textRect(textLeft, r.top(), qMax(0, textRight - textLeft), r.height());
+    painter->setFont(item->font);
+    painter->setPen(text);
+    painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine | Qt::TextHideMnemonic, label);
+    if (!shortcut.isEmpty()) {
+        painter->setPen(dim);
+        painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignRight | Qt::TextSingleLine, shortcut);
+    }
+    if (submenu) {
+        const double x = textRight + px(kArrowColumn) / 2.0, y = r.top() + r.height() / 2.0, half = px(3);
+        QPainterPath arrow;
+        arrow.moveTo(x - half / 2, y - half);
+        arrow.lineTo(x + half / 2, y);
+        arrow.lineTo(x - half / 2, y + half);
+        painter->setPen(QPen(dim, qMax(1.2, 1.3 * look.unit), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPath(arrow);
+    }
+    painter->restore();
+}
+
+QSize MenuStyle::sizeFromContents(ContentsType type, const QStyleOption *option, const QSize &size,
+                                  const QWidget *widget) const
+{
+    const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
+    if (type != CT_MenuItem || !item)
+        return QProxyStyle::sizeFromContents(type, option, size, widget);
+    if (item->menuItemType == QStyleOptionMenuItem::Separator)
+        return QSize(px(2), px(kSeparator));
+    // The menu adds the widest shortcut to this. Rows are a fixed height, as
+    // Live's, whatever line height the font reports (it differs between font
+    // engines, and the text is centred in the row).
+    const int arrow = item->menuItemType == QStyleOptionMenuItem::SubMenu ? px(kArrowColumn) : 0;
+    return QSize(px(kTickColumn) + size.width() + px(kShortcutGap) + arrow + px(kRowRight), px(kRowHeight));
+}
+
+namespace {
+
+// Qt places a submenu by its first row, level with the row that opens it, but
+// only when it already had rows; one whose rows are added as it opens comes
+// in at that row's top instead, and is moved up here.
+class SubmenuPlacement : public QObject
+{
+public:
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (e->type() != QEvent::Show)
+            return false;
+        auto *menu = static_cast<QMenu *>(o);
+        auto *opener = qobject_cast<QMenu *>(menu->parentWidget());
+        QAction *row = opener ? opener->activeAction() : nullptr;
+        if (!row || row->menu() != menu || menu->actions().isEmpty())
+            return false;
+        const int rowTop = opener->mapToGlobal(opener->actionGeometry(row).topLeft()).y();
+        if (menu->y() == rowTop)
+            menu->move(menu->x(), rowTop - menu->actionGeometry(menu->actions().first()).top());
+        return false;
+    }
+};
+
+} // namespace
+
+QString loadFontFamily(const QString &path)
+{
+    const int id = QFontDatabase::addApplicationFont(path);
+    return id < 0 ? QString() : QFontDatabase::applicationFontFamilies(id).value(0);
+}
+
+void placeSubmenus(QMenu *menu)
+{
+    static auto *filter = new SubmenuPlacement;
+    menu->installEventFilter(filter);
 }
 
 QString colorSchemeText(const QColor &band, const QColor &text)

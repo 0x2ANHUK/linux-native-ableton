@@ -38,7 +38,11 @@
 //
 // Live's busy cursor is WatchCursor.xcursor, a clock taken from the Mac build;
 // the Windows build uses the system's busy cursor. It is replaced with the
-// theme's "wait" cursor.
+// theme's "wait" cursor. Likewise the white Windows arrow with a small plus
+// that Live shows while Ctrl is held over a clip (AddBreakpointCursor.xcursor,
+// seen during Ctrl+wheel zoom) and its copy cursor (DragCopyCursor.xcursor) are
+// replaced with the theme's "copy" cursor ("dnd-copy" when the theme has no
+// "copy"); Live's own file stays when the theme has neither.
 //
 // Cursor sizes. Live loads all its cursors once at startup: the theme's at
 // libXcursor's size (Xcursor.size, which KWin sets to 24 x the Xwayland
@@ -294,7 +298,7 @@ template <typename Fn> Fn xcursor(const char *name)
 struct CursorSource {
     unsigned int shape = 0; // XcursorShapeLoadCursor's shape, unless
     QByteArray file;        // one of Live's .xcursor files, or
-    QByteArray name;        // a theme cursor by name ("wait")
+    QByteArray name;        // a theme cursor by name ("wait", "copy")
     int size = 0;           // the Xcursor size it was loaded at
 };
 QHash<Cursor, CursorSource> cursorSources;        // by the id Live got
@@ -438,6 +442,12 @@ extern "C" Cursor XcursorFilenameLoadCursor(Display *dpy, const char *file)
     if (strstr(file, "/WatchCursor")) {
         source.name = "wait";
         cursor = loadCursor(dpy, source, source.size);
+    } else if (strstr(file, "/AddBreakpointCursor") || strstr(file, "/DragCopyCursor")) {
+        for (const char *name : {"copy", "dnd-copy"}) {
+            source.name = name;
+            if ((cursor = loadCursor(dpy, source, source.size)))
+                break;
+        }
     }
     if (!cursor) {
         source.name.clear();
@@ -575,4 +585,10 @@ void installDragCursor()
     menufixTrace("dragcursor: hooked\n");
     // maxdrop.cpp: Live owns XdndSelection before its first drag (see there).
     QTimer::singleShot(2000, [] { maxDropInstall(patchGot, true); });
+}
+
+// For other files of the shim (wheelgestures.cpp).
+bool shimPatchGot(const char *library, const char *name, void *replacement)
+{
+    return patchGot(library, name, replacement);
 }

@@ -85,6 +85,7 @@ void installDragCursor();
 void installSleepInhibit();
 void installPointerWarp();
 void installScaleFollow();
+void installWheelGestures(); // wheelgestures.cpp
 
 namespace {
 
@@ -295,5 +296,6 @@ static void installMenuCloser()
     installSleepInhibit();
     installPointerWarp();
     installScaleFollow();
+    installWheelGestures();
 }
 Q_COREAPP_STARTUP_FUNCTION(installMenuCloser)

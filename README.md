@@ -94,28 +94,26 @@ The commands cover Live 12 and Live 11 (`cabextract` and `python3` are only for 
    unzip linux-native-ableton.zip
    cd linux-native-ableton-main
    ```
-3. You need your own copies of these:
+3. To install Live 12, you need your own copies of these:
 
    - the Push 3 recovery image 2.4.7 (Push3-RecoveryImage-2.4.7.zip)
    - the Windows installer of Live 12.4.16 Suite (ableton_live_suite_12.4.16_64.zip)
-   - (Optional - if you want the latest 12.4.16 version): Push 3 update file 2.4.16 update file (update.swu)
 
-   If you want to run Live 11:
+   If you want to update to 12.4.16 (latest version), you also need:
+   - Push 3 update file 2.4.16 (update.swu)
+
+   To install Live 11:
 
    - the Push 3 recovery image 1.2.23 (Push3-RecoveryImage-1.2.23.zip)
    - the Windows installer of Live 11.3.43 Suite (ableton_live_suite_11.3.43_64.zip)
 
    Access them on https://www.ableton.com/en/download/archive/, you need to have your own Ableton account and a valid license.
-4. Put both zips into the same folder, next to `install.sh`.
+4. Put downloaded zips into the same folder, next to `install.sh`.
 5. Run `install.sh`. Double-click it (it opens a terminal window that shows the progress and stays open at the end), or run it in a terminal:
 
    ```sh
    ./install.sh
    ```
-
-GNOME Files opens scripts in the text editor by default. There, right-click `install.sh` and choose "Run as a Program", or use the terminal.
-
-The program goes to `~/.local/share/ableton-live-12`. Use `--prefix DIR` for another folder; the path must not contain spaces or quotes. The installer adds Ableton Live 12 to the application menu. `.als` and `.alp` files and `ableton://` links (used for browser authorization) open in it.
 
 The installation takes about 3 to 6 minutes and shows each of its 13 steps with a progress bar. You can delete the zips afterwards.
 
@@ -156,7 +154,7 @@ It asks whether to delete Live's settings and licence too (default: keep them). 
 
 While this appears like a fully functional build, it does not include some of the features the Windows build has, such as:
 
-REX loops, VST2 (VST3 works), EXS24/SoundFont/Kontakt import, web views, video export, Push 2 display, Pack downloads, screen-reader support, and media keys.
+REX loops, VST2 (VST3 works), EXS24/SoundFont/Kontakt import, web views, video export, screen-reader support, and media keys.
 
 <br>
 

@@ -36,11 +36,20 @@
 // windows (seen by pluginclose.cpp's XCreateWindow interposer) are made
 // transient for Live's active main window, with Live's window class and icon.
 //
+// Title bar colours (LIVE_TITLE_COLOUR=0 turns them off; nativemenu.cpp then
+// does not call it): KDE's window manager draws a window's title bar from the
+// colour scheme named by the window's _KDE_NET_WM_COLOR_SCHEME property (the
+// absolute path of a .colors file; type STRING), read again when the property
+// changes. applyTitleBarColours writes a scheme with Live's band colour into
+// Live's data folder and names it on Live's windows, so the title bar and
+// Live's top band read as one surface; it runs again on every theme change.
+//
 // Splash screen zoom (Live 12.4.7): the splash screen always opened at 100 %
 // whatever Zoom the main window had. The shim records the main window's Zoom
 // in Live's config folder (LinuxSplashZoom.txt, splashzoom.cpp) whenever it
 // changes, and the splash opens at that Zoom at the next start. Every other
 // window opens as before.
+#include "chrome.h"
 #include "editorcolour.h"
 #include "livebuild.h"
 #include "splashzoom.h"
@@ -94,6 +103,23 @@ Display *ownDisplay()
 
 namespace {
 
+QByteArray schemePath; // the title bar colour scheme in use, empty before the first
+
+// Windows with a title bar.
+bool decorated(QWidget *w)
+{
+    return w->isWindow() && (w->windowType() == Qt::Window || w->windowType() == Qt::Dialog);
+}
+
+void setColorScheme(QWidget *w)
+{
+    Display *dpy = ownDisplay();
+    if (!dpy || schemePath.isEmpty() || !w->internalWinId())
+        return;
+    XChangeProperty(dpy, w->internalWinId(), XInternAtom(dpy, "_KDE_NET_WM_COLOR_SCHEME", False), XA_STRING, 8,
+                    PropModeReplace, reinterpret_cast<const unsigned char *>(schemePath.constData()), schemePath.size());
+}
+
 // The Live main window whose view is being painted (see liveWindowPainted).
 QPointer<QWidget> paintingWindow;
 
@@ -102,7 +128,16 @@ class WindowFilter : public QObject
 public:
     bool eventFilter(QObject *o, QEvent *e) override
     {
-        if (e->type() == QEvent::Paint && o->isWidgetType()) {
+        if (e->type() == QEvent::Show && o->isWidgetType() && !schemePath.isEmpty()) {
+            auto *w = static_cast<QWidget *>(o);
+            // Once Qt has sent its own requests for the new window (the
+            // window manager reads the property again when it changes).
+            if (decorated(w))
+                QTimer::singleShot(0, w, [w] {
+                    setColorScheme(w);
+                    XFlush(ownDisplay());
+                });
+        } else if (e->type() == QEvent::Paint && o->isWidgetType()) {
             QWidget *window = static_cast<QWidget *>(o)->window();
             if (isLiveMainWindow(window) && static_cast<QMainWindow *>(window)->centralWidget() == o)
                 paintingWindow = window;
@@ -391,6 +426,30 @@ void liveWindowPainted(void *viewManager)
         menufixTrace("window: minimum size %dx%d\n", size.width(), size.height());
         w->setMinimumSize(size);
     }
+}
+
+// Title bars of Live's windows in `band` with `text` (see the top of this
+// file). A failed write leaves the title bars as they are.
+void applyTitleBarColours(const QColor &band, const QColor &text)
+{
+    static QColor lastBand, lastText;
+    if (band == lastBand && text == lastText)
+        return;
+    Display *dpy = ownDisplay();
+    if (!dpy)
+        return;
+    const QString path = chrome::writeColorScheme(
+        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/Ableton/Window Colors", band, text);
+    if (path.isEmpty())
+        return;
+    lastBand = band;
+    lastText = text;
+    schemePath = QFile::encodeName(path);
+    for (QWidget *w : QApplication::topLevelWidgets())
+        if (decorated(w) && w->isVisible())
+            setColorScheme(w);
+    XFlush(dpy);
+    menufixTrace("window: title bar colours %06x\n", int(band.rgb() & 0xffffff));
 }
 
 // An editor shown again while the window it belongs to is minimised. A dock
