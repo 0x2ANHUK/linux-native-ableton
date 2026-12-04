@@ -65,6 +65,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QWindow>
+#include <QtMath>
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -372,6 +373,13 @@ QRect workAreaAt(const QPoint &centre)
         }
     }
     return best ? nativeWorkArea(best) : QRect();
+}
+
+// The work area of `screen` in X pixels (nativeWorkArea), for Live's menu
+// placement (menuplacement.cpp). GUI thread.
+QRect screenWorkArea(QScreen *screen)
+{
+    return nativeWorkArea(screen);
 }
 
 // Live calls QWidget::resize through its PLT with symbol version Qt_5; the

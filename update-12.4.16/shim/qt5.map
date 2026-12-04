@@ -1,12 +1,12 @@
 /* Symbol versions for the shim's interposers, so Live's versioned references
    bind to them instead of the libraries' copies:
-   QWidget::resize (window.cpp), QWidget::update(QRect) (glsurface.cpp), QDrag::exec (dragcursor.cpp), snd_seq_event_input (alsamidi.cpp),
+   QWidget::resize (window.cpp), QWidget::update(QRect) (glsurface.cpp), QPainter::drawImage(QRectF, QImage, QRectF) (nativemenu.cpp), QDrag::exec (dragcursor.cpp), snd_seq_event_input (alsamidi.cpp),
    snd_pcm_open, snd_pcm_hw_params_set_format_mask, snd_pcm_hw_params_set_channels
    and snd_pcm_hw_params_set_buffer_size (alsaaudio.cpp), the card scan
    functions, stat and stat64 (pwdevices.cpp), snd_pcm_close, snd_pcm_hw_params, snd_pcm_avail_update, snd_pcm_mmap_begin/commit and snd_pcm_prepare (jackaudio.cpp), snd_pcm_hw_params_get_format (alsaaudio.cpp, ALSA_0.9.0rc4), execv, execve, system, posix_spawn and posix_spawnp (standalone.cpp), bind (instance.cpp),
    udev_device_new_from_devnum, fopen, __xstat and __xstat64 (licensing.cpp). */
 Qt_5 {
-    global: _ZN7QWidget6resizeERK5QSize; _ZN7QWidget6updateERK5QRect; _ZN5QDrag4execE6QFlagsIN2Qt10DropActionEE;
+    global: _ZN7QWidget6resizeERK5QSize; _ZN8QPainter9drawImageERK6QRectFRK6QImageS2_6QFlagsIN2Qt19ImageConversionFlagEE; _ZN7QWidget6updateERK5QRect; _ZN5QDrag4execE6QFlagsIN2Qt10DropActionEE;
 };
 ALSA_0.9 {
     global: snd_seq_event_input; snd_seq_query_next_client; snd_seq_client_info_get_num_ports; snd_seq_get_any_port_info;

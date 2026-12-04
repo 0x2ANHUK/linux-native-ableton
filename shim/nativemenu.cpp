@@ -699,13 +699,19 @@ void fillEdges(void *display)
     if (image.isNull() || (device.width() <= image.width() && device.height() <= image.height()))
         return;
     QPainter painter(view);
-    if (painter.isActive())
-        chrome::fillUncovered(painter, device, image);
+    if (!painter.isActive())
+        return;
+    chrome::fillUncovered(painter, device, image);
+    // Menus: the right and bottom frame lines from the left and top ones (chrome.h).
+    static const bool edgesOff = qgetenv("LIVE_MENU_EDGES") == "0";
+    if (!edgesOff && view->window()->windowType() == Qt::ToolTip)
+        chrome::mirrorFrame(painter, device, image);
 }
 
 } // namespace
 
 void liveWindowPainted(void *viewManager); // window.cpp
+
 
 // Called after Live has presented a frame of the view being painted.
 void livePainted(void *viewManager, void *display)
@@ -1032,4 +1038,41 @@ void installNativeMenu()
     });
     timer->start(2000);
     menufixTrace("nativemenu: installed\n");
+}
+
+void *nextSymbol(const char *name, const char *version); // embedded.cpp
+
+// Live 11 (its paint hook is the main view's paintEvent, for the menu bar, and
+// does not reach the edges): Live presents its frame image with
+// QPainter::drawImage(QRectF, QImage, QRectF) in the view's paint event, so the
+// same edge fill and menu frame repair run right after that call. Live
+// references the symbol with version Qt_5 (shim/qt5.map), so the preload's
+// definition wins; the real one comes from dlvsym. On Live 12 this only passes
+// the call on: fillEdges does the work there.
+extern "C" void _ZN8QPainter9drawImageERK6QRectFRK6QImageS2_6QFlagsIN2Qt19ImageConversionFlagEE(
+    QPainter *painter, const QRectF &target, const QImage &image, const QRectF &source, Qt::ImageConversionFlags flags)
+{
+    using Fn = void (*)(QPainter *, const QRectF &, const QImage &, const QRectF &, Qt::ImageConversionFlags);
+    static auto real = reinterpret_cast<Fn>(
+        nextSymbol("_ZN8QPainter9drawImageERK6QRectFRK6QImageS2_6QFlagsIN2Qt19ImageConversionFlagEE", "Qt_5"));
+    real(painter, target, image, source, flags);
+    static thread_local bool inside; // the repairs below draw through this function too
+    if (inside || !painter || !painter->isActive() || image.isNull() || liveBuild() != LiveBuild::Live11_3_43)
+        return;
+    QPaintDevice *device = painter->device();
+    if (!device || device->devType() != QInternal::Widget)
+        return;
+    auto *view = static_cast<QWidget *>(device);
+    if (!view->testAttribute(Qt::WA_WState_InPaintEvent))
+        return;
+    const QSize size = chrome::deviceSize(view);
+    if (size.width() <= image.width() && size.height() <= image.height())
+        return;
+    inside = true;
+    chrome::fillUncovered(*painter, size, image);
+    static const bool edgesOff = qgetenv("LIVE_MENU_EDGES") == "0";
+    const Qt::WindowType type = view->window()->windowType(); // Live 11's menus are Qt::Popup
+    if (!edgesOff && (type == Qt::ToolTip || type == Qt::Popup))
+        chrome::mirrorFrame(*painter, size, image);
+    inside = false;
 }

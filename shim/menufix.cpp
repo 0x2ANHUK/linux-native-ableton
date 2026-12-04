@@ -86,6 +86,7 @@ void installSleepInhibit();
 void installPointerWarp();
 void installScaleFollow();
 void installWheelGestures(); // wheelgestures.cpp
+void installMenuPlacement(); // menuplacement.cpp
 
 namespace {
 
@@ -297,5 +298,6 @@ static void installMenuCloser()
     installPointerWarp();
     installScaleFollow();
     installWheelGestures();
+    installMenuPlacement();
 }
 Q_COREAPP_STARTUP_FUNCTION(installMenuCloser)

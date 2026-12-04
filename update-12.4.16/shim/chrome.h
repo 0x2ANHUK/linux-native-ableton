@@ -102,4 +102,12 @@ QSize deviceSize(const QWidget *view);
 // the view.
 void fillUncovered(QPainter &painter, const QSize &view, const QImage &image);
 
+// Live's menus at a fractional scale: when Live's image of a menu is a pixel
+// narrower (shorter) than its window, Live's right (bottom) frame line is
+// missing or, after fillUncovered, two lines thick. Draws the image's first
+// three columns (rows), mirrored, over the view's last three, so the right and
+// bottom edges match the left and top ones. Draws nothing when the image
+// covers the view.
+void mirrorFrame(QPainter &painter, const QSize &view, const QImage &image);
+
 } // namespace chrome

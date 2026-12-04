@@ -35,14 +35,19 @@
 // start or after an xrun. LIVE_JACK_INPUT_ALIGN=0 leaves the input as is.
 //
 // Channels: as many as the default device has (pipewire-jack lists its
-// ports first), LIVE_JACK_OUTPUTS / LIVE_JACK_INPUTS override; 2 until a
-// JACK PCM was opened once (listing must not start a client: the JACK driver
-// type is scanned at every start). The PCM gets the count Live's list showed.
+// ports first), LIVE_JACK_OUTPUTS / LIVE_JACK_INPUTS override. Listing must
+// not start a client (the JACK driver type is scanned at every start), so
+// until a JACK PCM was opened the list shows (jackScan): with pipewire-jack,
+// the channels of PipeWire's default output and input; else the counts the
+// last open found (Ableton/LinuxJackChannels.txt in the config folder);
+// else 2. The PCM gets the count Live's list showed.
 #include <alsa/asoundlib.h>
 #include <alsa/pcm_external.h>
 #include <jack/jack.h>
 #include <dlfcn.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <cstdio>
 #include "pwdevices.h"
 #include <algorithm>
 #include <atomic>
@@ -73,6 +78,7 @@ struct JackApi {
     decltype(&jack_get_buffer_size) get_buffer_size;
     decltype(&jack_set_process_callback) set_process_callback;
     decltype(&jack_last_frame_time) last_frame_time;
+    const char *(*version_string)() = nullptr; // optional
 
     bool load()
     {
@@ -95,6 +101,7 @@ struct JackApi {
         get(get_buffer_size, "jack_get_buffer_size");
         get(set_process_callback, "jack_set_process_callback");
         get(last_frame_time, "jack_last_frame_time");
+        version_string = reinterpret_cast<const char *(*)()>(dlsym(lib, "jack_get_version_string"));
         return ok;
     }
 };
@@ -106,13 +113,73 @@ bool jackLoaded()
     static const bool loaded = jack.load();
     return loaded;
 }
+// LIVE_JACK_OUTPUTS / LIVE_JACK_INPUTS, else the device's port count (2 without one).
+unsigned channelCount(const char *env, size_t ports)
+{
+    if (const char *v = getenv(env))
+        return std::clamp(atoi(v), 1, 64);
+    return ports ? unsigned(ports) : 2;
+}
+
+// libjack is pipewire-jack ("3.1.6.12 (using PipeWire 1.6.12)"): its device is PipeWire's default one.
+bool pipewireJack()
+{
+    static const bool pipewire = [] {
+        const char *version = jackLoaded() && jack.version_string ? jack.version_string() : nullptr;
+        return version && strstr(version, "PipeWire");
+    }();
+    return pipewire;
+}
+
+// The channel counts the last open found, for the next start's list (a JACK
+// server other than PipeWire's cannot tell them without a client).
+std::string savedCountsFile()
+{
+    const char *config = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+    if (config && *config)
+        return std::string(config) + "/Ableton/LinuxJackChannels.txt";
+    if (home && *home)
+        return std::string(home) + "/.config/Ableton/LinuxJackChannels.txt";
+    return "";
+}
+
+bool savedCounts(unsigned &out, unsigned &in)
+{
+    const std::string file = savedCountsFile();
+    FILE *f = file.empty() ? nullptr : fopen(file.c_str(), "r");
+    if (!f)
+        return false;
+    const bool ok = fscanf(f, "%u %u", &out, &in) == 2;
+    fclose(f);
+    out = std::min(out, 64u);
+    in = std::min(in, 64u);
+    return ok;
+}
+
+void saveCounts(unsigned out, unsigned in)
+{
+    unsigned oldOut, oldIn;
+    if ((savedCounts(oldOut, oldIn) && oldOut == out && oldIn == in) || savedCountsFile().empty())
+        return;
+    const std::string file = savedCountsFile(), temp = file + ".tmp";
+    mkdir(file.substr(0, file.rfind('/')).c_str(), 0755); // Live made it at its first start
+    if (FILE *f = fopen(temp.c_str(), "w")) {
+        fprintf(f, "%u %u\n", out, in);
+        if (fclose(f) == 0 && rename(temp.c_str(), file.c_str()) == 0)
+            return;
+        unlink(temp.c_str());
+    }
+}
+
 std::mutex jackMutex;                // everything below
 jack_client_t *control;              // "Ableton Live buffer size"
 bool controlActive;
 jack_client_t *lostControl;          // the control client of a server that went away (not closed: libjack may still use it)
 std::vector<snd_pcm_t *> pcms;       // Live's open JACK PCMs
 std::vector<std::string> outPorts, inPorts; // the default device's ports
-unsigned outputs = 2, inputs = 2;    // channels shown in Live's list
+// Channels shown in Live's list; the variables count from the start (Live opens
+// the JACK PCM with the listed count, before any client could read the ports).
+unsigned outputs = channelCount("LIVE_JACK_OUTPUTS", 0), inputs = channelCount("LIVE_JACK_INPUTS", 0);
 
 // One of the plugin's clients: its process callback, and the cycle it last ran in.
 struct Tap {
@@ -259,13 +326,6 @@ std::vector<std::string> defaultDevicePorts(unsigned long flags)
     return ports;
 }
 
-unsigned channelCount(const char *env, size_t ports)
-{
-    if (const char *v = getenv(env))
-        return std::clamp(atoi(v), 1, 64);
-    return ports ? unsigned(ports) : 2;
-}
-
 // Opens the control client (once per server) and reads the default device's ports.
 bool openControl()
 {
@@ -291,6 +351,7 @@ bool openControl()
     inPorts = defaultDevicePorts(JackPortIsOutput);
     outputs = channelCount("LIVE_JACK_OUTPUTS", outPorts.size());
     inputs = channelCount("LIVE_JACK_INPUTS", inPorts.size());
+    saveCounts(outPorts.size(), inPorts.size());
     menufixTrace("jackaudio: %d outputs, %d inputs\n", outputs, inputs);
     return true;
 }
@@ -338,6 +399,34 @@ bool jackStream(snd_pcm_t *pcm)
 {
     std::lock_guard<std::mutex> lock(jackMutex);
     return isJack(pcm);
+}
+
+// At the start of each JACK driver type scan (pwdevices.cpp's snd_card_next):
+// the counts Live's list shows while no JACK client is open (see the top).
+void jackScan()
+{
+    {
+        std::lock_guard<std::mutex> lock(jackMutex);
+        if (control && control != lostControl)
+            return; // the server's own ports counted
+    }
+    const bool fixedOut = getenv("LIVE_JACK_OUTPUTS"), fixedIn = getenv("LIVE_JACK_INPUTS");
+    if (fixedOut && fixedIn)
+        return;
+    unsigned out = 0, in = 0, savedOut = 0, savedIn = 0;
+    const bool fromPipewire = pipewireJack() && defaultDeviceChannels(out, in);
+    out = std::min(out, 64u); // as defaultDevicePorts
+    in = std::min(in, 64u);
+    if ((!out || !in) && savedCounts(savedOut, savedIn)) {
+        out = out ? out : savedOut;
+        in = in ? in : savedIn;
+    }
+    std::lock_guard<std::mutex> lock(jackMutex);
+    if (control && control != lostControl)
+        return;
+    outputs = channelCount("LIVE_JACK_OUTPUTS", out);
+    inputs = channelCount("LIVE_JACK_INPUTS", in);
+    menufixTrace("jackaudio: listing %d outputs, %d inputs (PipeWire %d)\n", outputs, inputs, fromPipewire);
 }
 
 unsigned jackChannels(bool playback)

@@ -336,4 +336,28 @@ void fillUncovered(QPainter &painter, const QSize &view, const QImage &image)
     painter.restore();
 }
 
+void mirrorFrame(QPainter &painter, const QSize &view, const QImage &image)
+{
+    // Three columns (rows): the frame line, its partly covered neighbour at a
+    // fractional scale, and the background next to it, which covers Live's own
+    // part of a line it drew a pixel too far in.
+    constexpr int n = 3;
+    const int w = image.width(), h = image.height();
+    const bool right = view.width() > w && w >= 2 * n, bottom = view.height() > h && h >= 2 * n;
+    if (image.isNull() || (!right && !bottom))
+        return;
+    painter.save();
+    const qreal ratio = painter.device() ? painter.device()->devicePixelRatioF() : 1;
+    painter.setWorldTransform(QTransform::fromScale(1 / ratio, 1 / ratio)); // device pixels
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    if (right)
+        painter.drawImage(QRect(view.width() - n, 0, n, h), image.copy(0, 0, n, h).mirrored(true, false), QRect(0, 0, n, h));
+    if (bottom)
+        painter.drawImage(QRect(0, view.height() - n, w, n), image.copy(0, 0, w, n).mirrored(false, true), QRect(0, 0, w, n));
+    if (right && bottom)
+        painter.drawImage(QRect(view.width() - n, view.height() - n, n, n), image.copy(0, 0, n, n).mirrored(true, true), QRect(0, 0, n, n));
+    painter.restore();
+}
+
 } // namespace chrome

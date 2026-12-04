@@ -471,6 +471,21 @@ template <typename Fn> int nextCardDisplaysLast(Fn real, int *card)
     return 0;
 }
 
+bool defaultDeviceChannels(unsigned &playback, unsigned &capture)
+{
+    playback = capture = 0;
+    Query query;
+    if (!queryPulse(query))
+        return false;
+    for (const Node &node : query.nodes) {
+        if (node.playback && node.name == query.defaultSink)
+            playback = node.channels;
+        if (!node.playback && node.name == query.defaultSource)
+            capture = node.channels;
+    }
+    return true;
+}
+
 // Live's references are versioned ALSA_0.9 (shim/qt5.map).
 extern "C" int snd_card_next(int *card)
 {
@@ -482,6 +497,8 @@ extern "C" int snd_card_next(int *card)
     if (scanBackend() == AudioBackend::Alsa)
         return nextCardDisplaysLast(real, card);
     if (scanBackend() == AudioBackend::Jack) {
+        if (*card < kJackCard)
+            jackScan();
         *card = *card < kJackCard ? kJackCard : -1;
         return 0;
     }
